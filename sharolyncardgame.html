@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Tennis</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #212121;
+            color: white;
+            font-family: 'Press Start 2P', monospace;
+            text-align: center;
+            flex-direction: column;
+            overflow: hidden; /* Prevent scrollbars */
+        }
+        canvas {
+            background-color: #000;
+            border: 2px solid white;
+            margin-top: 20px;
+            cursor: none;
+        }
+        #instructions {
+            margin-top: 20px;
+            font-size: 12px;
+            max-width: 600px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+    <h1>Retro Tennis</h1>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <div id="instructions">
+        <p>Player 1 (Left): W and S keys</p>
+        <p>Controller Support: Left joystick controls your paddle. Plug in your controller and press a button to activate it!</p>
+    </div>
+
+    <script>
+        // Get the canvas and its 2D context
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game constants
+        const PADDLE_WIDTH = 15;
+        const PADDLE_HEIGHT = 100;
+        const BALL_SIZE = 15;
+        const COURT_COLOR = 'white';
+        const PADDLE1_COLOR = 'white'; // Player 1 paddle color
+        const PADDLE2_COLOR = 'cyan';  // Player 2 (AI) paddle color
+        const BALL_COLOR = 'green';
+        const SCORE_FONT_SIZE = 40;
+        const FONT_FAMILY = 'Press Start 2P';
+        const AI_SPEED = 4; // Speed of the AI opponent
+
+        // Crowd constants
+        const CROWD_COLOR = '#8B0000'; // Dark red for a retro feel
+        const CROWD_BLOCK_SIZE = 10;
+        const CROWD_SPACING = 20;
+
+        // Game state variables
+        let player1Score = 0;
+        let player2Score = 0;
+        let ballX = canvas.width / 2;
+        let ballY = canvas.height / 2;
+        const INITIAL_BALL_SPEED = 3;
+        let ballSpeedX = INITIAL_BALL_SPEED; // Slower ball speed
+        let ballSpeedY = INITIAL_BALL_SPEED; // Slower ball speed
+        let paddle1Y = canvas.height / 2 - PADDLE_HEIGHT / 2;
+        let paddle2Y = canvas.height / 2 - PADDLE_HEIGHT / 2;
+        
+        // Input state
+        const keys = {};
+        let gamepad = null;
+
+        // Reset the ball and paddle positions for a new serve
+        function resetBall() {
+            ballX = canvas.width / 2;
+            ballY = canvas.height / 2;
+            // Invert the direction randomly to serve to a different player
+            ballSpeedX = (Math.random() > 0.5 ? 1 : -1) * INITIAL_BALL_SPEED; 
+            ballSpeedY = (Math.random() > 0.5 ? 1 : -1) * INITIAL_BALL_SPEED; 
+        }
+
+        // Draw a rectangle
+        function drawRect(x, y, width, height, color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, width, height);
+        }
+
+        // Draw the scoreboard
+        function drawScore() {
+            ctx.fillStyle = COURT_COLOR;
+            ctx.font = `${SCORE_FONT_SIZE}px ${FONT_FAMILY}`;
+            ctx.fillText(player1Score, canvas.width / 4, SCORE_FONT_SIZE + 10);
+            ctx.fillText(player2Score, canvas.width * 3 / 4, SCORE_FONT_SIZE + 10);
+        }
+
+        // Draw the center line
+        function drawCenterLine() {
+            ctx.beginPath();
+            ctx.setLineDash([10, 10]);
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.strokeStyle = COURT_COLOR;
+            ctx.stroke();
+            ctx.setLineDash([]); // Reset line dash to solid
+        }
+
+        // Draw the fake crowd
+        function drawCrowd() {
+            // Top crowd
+            for (let i = CROWD_SPACING; i < canvas.width - CROWD_SPACING; i += CROWD_SPACING) {
+                drawRect(i, 5, CROWD_BLOCK_SIZE, CROWD_BLOCK_SIZE, CROWD_COLOR);
+            }
+            // Bottom crowd
+            for (let i = CROWD_SPACING; i < canvas.width - CROWD_SPACING; i += CROWD_SPACING) {
+                drawRect(i, canvas.height - 15, CROWD_BLOCK_SIZE, CROWD_BLOCK_SIZE, CROWD_COLOR);
+            }
+        }
+
+        // Update all game logic
+        function update() {
+            // Check for gamepad input
+            checkGamepad();
+
+            // Update Player 1 paddle positions based on keyboard input
+            if (keys['w'] && paddle1Y > 0) {
+                paddle1Y -= 7;
+            }
+            if (keys['s'] && paddle1Y < canvas.height - PADDLE_HEIGHT) {
+                paddle1Y += 7;
+            }
+
+            // Update Player 1 paddle positions based on gamepad input
+            if (gamepad) {
+                const yAxis = gamepad.axes[1];
+                if (Math.abs(yAxis) > 0.1) { // A small dead zone
+                    paddle1Y += yAxis * 10;
+                    // Clamp paddle position
+                    paddle1Y = Math.max(0, Math.min(canvas.height - PADDLE_HEIGHT, paddle1Y));
+                }
+            }
+
+            // AI logic for Player 2
+            if (ballY > paddle2Y + PADDLE_HEIGHT / 2) {
+                paddle2Y += AI_SPEED;
+            } else if (ballY < paddle2Y + PADDLE_HEIGHT / 2) {
+                paddle2Y -= AI_SPEED;
+            }
+            // Clamp AI paddle position
+            paddle2Y = Math.max(0, Math.min(canvas.height - PADDLE_HEIGHT, paddle2Y));
+
+            // Update ball position
+            ballX += ballSpeedX;
+            ballY += ballSpeedY;
+
+            // Ball collision with top and bottom walls
+            if (ballY < 0 || ballY > canvas.height - BALL_SIZE) {
+                ballSpeedY = -ballSpeedY;
+            }
+
+            // Ball collision with paddles
+            // Player 1 paddle
+            if (ballX < PADDLE_WIDTH && ballY > paddle1Y && ballY < paddle1Y + PADDLE_HEIGHT) {
+                ballSpeedX = -ballSpeedX;
+            }
+            // Player 2 (AI) paddle
+            if (ballX > canvas.width - PADDLE_WIDTH - BALL_SIZE && ballY > paddle2Y && ballY < paddle2Y + PADDLE_HEIGHT) {
+                ballSpeedX = -ballSpeedX;
+            }
+
+            // Scoring logic
+            if (ballX < -10) {
+                player2Score++;
+                resetBall();
+            }
+            if (ballX > canvas.width + 10) {
+                player1Score++;
+                resetBall();
+            }
+        }
+
+        // Draw all game elements
+        function draw() {
+            // Clear the canvas
+            drawRect(0, 0, canvas.width, canvas.height, '#000');
+
+            // Draw the crowd
+            drawCrowd();
+
+            // Draw center line
+            drawCenterLine();
+
+            // Draw scoreboard
+            drawScore();
+
+            // Draw paddles
+            drawRect(0, paddle1Y, PADDLE_WIDTH, PADDLE_HEIGHT, PADDLE1_COLOR);
+            drawRect(canvas.width - PADDLE_WIDTH, paddle2Y, PADDLE_WIDTH, PADDLE_HEIGHT, PADDLE2_COLOR);
+
+            // Draw ball
+            drawRect(ballX, ballY, BALL_SIZE, BALL_SIZE, BALL_COLOR);
+        }
+
+        // Main game loop
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Keyboard event listeners
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Gamepad event listeners
+        window.addEventListener("gamepadconnected", (e) => {
+            console.log("Gamepad connected at index %d: %s. %d buttons, %d axes.",
+                e.gamepad.index, e.gamepad.id,
+                e.gamepad.buttons.length, e.gamepad.axes.length);
+            gamepad = e.gamepad;
+        });
+
+        window.addEventListener("gamepaddisconnected", (e) => {
+            console.log("Gamepad disconnected from index %d: %s", e.gamepad.index, e.gamepad.id);
+            gamepad = null;
+        });
+
+        // Function to check for gamepad state updates
+        function checkGamepad() {
+            const gamepads = navigator.getGamepads();
+            if (gamepads.length > 0) {
+                // Assuming the first connected gamepad
+                gamepad = gamepads[0];
+            }
+        }
+
+        // Start the game loop when the window loads
+        window.onload = function() {
+            gameLoop();
+        };
+
+    </script>
+</body>
+</html>
